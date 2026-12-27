@@ -22,6 +22,7 @@
       --radius: 18px;
     }
     * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
     html, body { height: 100%; }
     body {
       margin: 0;
@@ -332,11 +333,17 @@
     }
 
     async function request(url, options = {}) {
-      const response = await fetch(url, options);
-      let data = {};
-      try { data = await response.json(); } catch (_) {}
-      if (!response.ok) throw new Error(data.detail || '请求失败，请稍后重试');
-      return data;
+      const controller = new AbortController();
+      const timer = window.setTimeout(() => controller.abort(), 30000);
+      try {
+        const response = await fetch(url, { ...options, signal: controller.signal });
+        let data = {};
+        try { data = await response.json(); } catch (_) {}
+        if (!response.ok) throw new Error(data.detail || '请求失败，请稍后重试');
+        return data;
+      } finally {
+        window.clearTimeout(timer);
+      }
     }
 
     async function streamAnswer(question, onDelta) {
@@ -473,7 +480,20 @@
             scrollToBottom(false);
           });
         };
-        const result = await streamAnswer(question, scheduleRender);
+        const streamTimeout = new Promise((_, reject) =>
+          window.setTimeout(() => reject(new Error('__STREAM_TIMEOUT__')), 20000)
+        );
+        let result;
+        try {
+          result = await Promise.race([streamAnswer(question, scheduleRender), streamTimeout]);
+        } catch (streamErr) {
+          // 流式超时或失败时，回退到非流式接口兜底
+          result = await request('/api/ask', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ question, top_k: 4 })
+          });
+        }
         textEl.textContent = result.answer || '根据现有资料无法回答';
         renderCitations(content, result.sources);
         scrollToBottom();
