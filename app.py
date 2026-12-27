@@ -315,8 +315,8 @@ class AnswerService:
             "citations": [str(item).strip() for item in citations if str(item).strip()],
         }
 
-    def _messages(self, question: str, records: list[dict[str, Any]]) -> list[dict[str, str]]:
-        """构造普通回答和流式回答共用的 JSON 提示词。"""
+    def _messages(self, question: str, records: list[dict[str, Any]], history: list[dict[str, str]] | None = None) -> list[dict[str, str]]:
+        """构造普通回答和流式回答共用的 JSON 提示词。history 为最近几轮对话（含 role/content）。"""
 
         references = "\n\n".join(
             f"chunk_id：{record['chunk_id']}\n来源文件：{record['source']}\n{record['content']}"
@@ -334,12 +334,17 @@ class AnswerService:
             f"参考资料：\n{references}\n\n问题：{question}\n\n"
             "请严格按照 {\"answer\": \"...\", \"citations\": [\"chunk_id\"]} 结构输出。"
         )
-        return [
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": user_prompt},
-        ]
+        messages: list[dict[str, str]] = [{"role": "system", "content": system_prompt}]
+        # 把最近几轮对话作为上下文拼进去，帮助模型理解“那/它/这个”等指代。
+        for item in (history or []):
+            role = item.get("role")
+            content = (item.get("content") or "").strip()
+            if role in ("user", "assistant") and content:
+                messages.append({"role": role, "content": content})
+        messages.append({"role": "user", "content": user_prompt})
+        return messages
 
-    def answer(self, question: str, records: list[dict[str, Any]]) -> dict[str, Any]:
+    def answer(self, question: str, records: list[dict[str, Any]], history: list[dict[str, str]] | None = None) -> dict[str, Any]:
         """要求模型只返回 answer 和 chunk_id citations。"""
 
         try:
@@ -347,7 +352,7 @@ class AnswerService:
                 model=self.model,
                 temperature=0.1,
                 response_format={"type": "json_object"},
-                messages=self._messages(question, records),
+                messages=self._messages(question, records, history),
             )
             content = response.choices[0].message.content
             if not content:
@@ -438,7 +443,7 @@ class AnswerService:
             content = delta.get("content")
         return str(content) if content else ""
 
-    def stream_answer(self, question: str, records: list[dict[str, Any]]) -> Iterable[dict[str, Any]]:
+    def stream_answer(self, question: str, records: list[dict[str, Any]], history: list[dict[str, str]] | None = None) -> Iterable[dict[str, Any]]:
         """流式调用 DeepSeek，同时只把 JSON answer 字段增量发送给前端。"""
 
         raw = ""
@@ -449,7 +454,7 @@ class AnswerService:
                 temperature=0.1,
                 response_format={"type": "json_object"},
                 stream=True,
-                messages=self._messages(question, records),
+                messages=self._messages(question, records, history),
             )
             for chunk in response:
                 piece = self._stream_content(chunk)
@@ -810,6 +815,7 @@ class KnowledgeBase:
 class AskRequest(BaseModel):
     question: str = Field(min_length=1, max_length=2000)
     top_k: int = Field(default=4, ge=1, le=8)
+    history: list[dict[str, str]] = Field(default_factory=list, max_length=12)
 
 
 class DeleteRequest(BaseModel):
@@ -989,7 +995,7 @@ async def ask(request: AskRequest) -> dict[str, Any]:
         retrieved = kb.retrieve(question, request.top_k)
         if not retrieved:
             return refusal_payload()
-        model_result = answer_service.answer(question, retrieved)
+        model_result = answer_service.answer(question, retrieved, request.history)
         return finalize_answer_payload(kb, retrieved, model_result)
     except (RAGError, ConfigError) as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
@@ -1025,7 +1031,7 @@ async def ask_stream(request: AskRequest) -> StreamingResponse:
         try:
             yield sse_event("status", {"stage": "retrieved", "retrieved_count": len(retrieved)})
             model_result: dict[str, Any] | None = None
-            for item in answer_service.stream_answer(question, retrieved):
+            for item in answer_service.stream_answer(question, retrieved, request.history):
                 if item.get("type") == "delta":
                     yield sse_event("delta", {"text": item.get("text", "")})
                 elif item.get("type") == "result":

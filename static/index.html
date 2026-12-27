@@ -310,7 +310,7 @@
   <div class="toast" id="toast"></div>
 
   <script>
-    const state = { files: [], documents: [], manageMode: false };
+    const state = { files: [], documents: [], manageMode: false, history: [] };
     const $ = (s) => document.querySelector(s);
     const chatInner = $('#chatInner');
     const chatScroll = $('#chatScroll');
@@ -347,11 +347,11 @@
       }
     }
 
-    async function streamAnswer(question, onDelta) {
+    async function streamAnswer(question, onDelta, history = []) {
       const response = await fetch('/api/ask/stream', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Accept': 'text/event-stream' },
-        body: JSON.stringify({ question, top_k: 4 })
+        body: JSON.stringify({ question, top_k: 4, history })
       });
       if (!response.ok) {
         let detail = '请求失败，请稍后重试';
@@ -444,6 +444,7 @@
       if (!question) { showToast('请先输入问题'); questionInput.focus(); return; }
       questionInput.value = '';
       autoResize();
+      const history = state.history.slice(-12);
 
       const userBubble = appendMessage('user');
       userBubble.textContent = question;
@@ -486,18 +487,23 @@
         );
         let result;
         try {
-          result = await Promise.race([streamAnswer(question, scheduleRender), streamTimeout]);
+          result = await Promise.race([streamAnswer(question, scheduleRender, history), streamTimeout]);
         } catch (streamErr) {
           // 流式超时或失败时，回退到非流式接口兜底
           result = await request('/api/ask', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ question, top_k: 4 })
+            body: JSON.stringify({ question, top_k: 4, history })
           });
         }
         textEl.textContent = result.answer || '根据现有资料无法回答';
         renderCitations(content, result.sources);
         scrollToBottom();
+        state.history.push(
+          { role: 'user', content: question },
+          { role: 'assistant', content: result.answer || '根据现有资料无法回答' }
+        );
+        if (state.history.length > 12) state.history = state.history.slice(-12);
       } catch (error) {
         textEl.textContent = '⚠️ ' + error.message;
         textEl.style.color = 'var(--danger)';
@@ -701,6 +707,7 @@
       updateDeleteState();
     });
     $('#clearBtn').addEventListener('click', () => {
+      state.history = [];
       chatInner.replaceChildren();
       const w = document.createElement('div');
       w.className = 'welcome'; w.id = 'welcome';
