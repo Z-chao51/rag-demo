@@ -127,7 +127,7 @@
     .chat-input { flex: none; padding: 10px 0 20px; }
     .input-wrap {
       width: min(820px, calc(100% - 40px)); margin: 0 auto;
-      display: flex; align-items: flex-end; gap: 10px;
+      display: flex; align-items: center; gap: 10px;
       background: #fff; border: 1px solid var(--line); border-radius: 20px;
       padding: 10px 10px 10px 18px; box-shadow: var(--shadow-md);
       transition: border-color .15s, box-shadow .15s;
@@ -454,10 +454,15 @@
       scrollToBottom();
 
       askBtn.disabled = true;
+      let firstDelta = false;
+      const coldStartTimer = window.setTimeout(() => {
+        if (!firstDelta) textEl.textContent = '服务正在启动中，请稍候…（首次访问约需 30~60 秒）';
+      }, 10000);
       try {
         let latestText = '';
         let rafPending = false;
         const scheduleRender = (text) => {
+          if (!firstDelta) { firstDelta = true; window.clearTimeout(coldStartTimer); }
           latestText = text;
           if (rafPending) return;
           rafPending = true;
@@ -477,6 +482,7 @@
         textEl.style.color = 'var(--danger)';
         showToast(error.message);
       } finally {
+        window.clearTimeout(coldStartTimer);
         askBtn.disabled = false;
         questionInput.focus();
       }
@@ -561,11 +567,13 @@
         const meta = document.createElement('div'); meta.className = 'doc-meta'; meta.textContent = `${doc.chunk_count} 个片段`;
         info.append(name, meta);
         row.append(info);
-        // 浏览模式显示"点击查看"提示
-        const hint = document.createElement('span');
-        hint.className = 'doc-open-hint';
-        hint.textContent = '点击查看 ›';
-        row.append(hint);
+        // 仅浏览模式显示"点击查看"提示；管理模式（勾选/删除）下隐藏
+        if (!state.manageMode) {
+          const hint = document.createElement('span');
+          hint.className = 'doc-open-hint';
+          hint.textContent = '点击查看 ›';
+          row.append(hint);
+        }
         // 点击行打开原文（管理模式点击勾选框不触发）
         row.addEventListener('click', (e) => { if (e.target.tagName !== 'INPUT') openDocument(doc.source); });
         list.append(row);
