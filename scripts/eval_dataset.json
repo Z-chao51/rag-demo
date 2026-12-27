@@ -1,0 +1,249 @@
+{
+  "dataset_name": "RAG Demo 30 题评估集",
+  "version": 1,
+  "document_set": [
+    "RAG技术介绍.md"
+  ],
+  "questions": [
+    {
+      "id": "q01",
+      "question": "RAG 是什么？",
+      "standard_answer": "RAG 是检索增强生成，把信息检索和大语言模型结合起来。",
+      "answer_keywords": ["检索增强生成", "信息检索", "大语言模型"],
+      "expected_documents": ["RAG技术介绍.md"],
+      "should_refuse": false
+    },
+    {
+      "id": "q02",
+      "question": "这个 Demo 的基本处理流程是什么？",
+      "standard_answer": "先从知识库召回相关原文片段，再把片段放入提示词，让模型依据资料生成回答。",
+      "answer_keywords": ["召回", "提示词", "参考资料"],
+      "expected_documents": ["RAG技术介绍.md"],
+      "should_refuse": false
+    },
+    {
+      "id": "q03",
+      "question": "系统支持上传哪些文件类型？",
+      "standard_answer": "支持 PDF、Word、Markdown 和纯文本文件。",
+      "answer_keywords": ["PDF", "Word", "Markdown", "纯文本"],
+      "expected_documents": ["RAG技术介绍.md"],
+      "should_refuse": false
+    },
+    {
+      "id": "q04",
+      "question": "文本默认按多少字符切成一个片段？",
+      "standard_answer": "文本按约 500 个字符切成片段。",
+      "answer_keywords": ["500"],
+      "expected_documents": ["RAG技术介绍.md"],
+      "should_refuse": false
+    },
+    {
+      "id": "q05",
+      "question": "相邻文本片段重叠多少个字符？",
+      "standard_answer": "相邻片段重叠 60 个字符。",
+      "answer_keywords": ["60"],
+      "expected_documents": ["RAG技术介绍.md"],
+      "should_refuse": false
+    },
+    {
+      "id": "q06",
+      "question": "切块时会优先在哪些位置断开？",
+      "standard_answer": "切块会尽量在句号、换行、问号或分号处断开。",
+      "answer_keywords": ["句号", "换行", "问号", "分号"],
+      "expected_documents": ["RAG技术介绍.md"],
+      "should_refuse": false
+    },
+    {
+      "id": "q07",
+      "question": "Demo 使用哪个 SiliconFlow 模型生成文本向量？",
+      "standard_answer": "使用 SiliconFlow 的 BAAI/bge-m3 模型。",
+      "answer_keywords": ["BAAI/bge-m3"],
+      "expected_documents": ["RAG技术介绍.md"],
+      "should_refuse": false
+    },
+    {
+      "id": "q08",
+      "question": "bge-m3 在这个 Demo 中生成多少维向量？",
+      "standard_answer": "bge-m3 生成 1024 维向量。",
+      "answer_keywords": ["1024"],
+      "expected_documents": ["RAG技术介绍.md"],
+      "should_refuse": false
+    },
+    {
+      "id": "q09",
+      "question": "本地版本把向量写入什么数据库？",
+      "standard_answer": "向量写入本地 ChromaDB。",
+      "answer_keywords": ["ChromaDB"],
+      "expected_documents": ["RAG技术介绍.md"],
+      "should_refuse": false
+    },
+    {
+      "id": "q10",
+      "question": "向量检索擅长解决什么问题？",
+      "standard_answer": "向量检索擅长理解语义相近的表达。",
+      "answer_keywords": ["语义相近", "表达"],
+      "expected_documents": ["RAG技术介绍.md"],
+      "should_refuse": false
+    },
+    {
+      "id": "q11",
+      "question": "BM25 关键词检索擅长什么？",
+      "standard_answer": "BM25 对专有名词、术语和编号的精确命中很有帮助。",
+      "answer_keywords": ["专有名词", "术语", "编号", "精确命中"],
+      "expected_documents": ["RAG技术介绍.md"],
+      "should_refuse": false
+    },
+    {
+      "id": "q12",
+      "question": "中文文本在 BM25 检索中使用什么分词方式？",
+      "standard_answer": "中文文本使用 jieba 分词。",
+      "answer_keywords": ["jieba", "分词"],
+      "expected_documents": ["RAG技术介绍.md"],
+      "should_refuse": false
+    },
+    {
+      "id": "q13",
+      "question": "RRF 的英文全称是什么？",
+      "standard_answer": "RRF 的英文全称是 Reciprocal Rank Fusion。",
+      "answer_keywords": ["Reciprocal Rank Fusion"],
+      "expected_documents": ["RAG技术介绍.md"],
+      "should_refuse": false
+    },
+    {
+      "id": "q14",
+      "question": "这个 Demo 的 RRF 参数 k 是多少？",
+      "standard_answer": "RRF 的参数 k 是 60。",
+      "answer_keywords": ["60"],
+      "expected_documents": ["RAG技术介绍.md"],
+      "should_refuse": false
+    },
+    {
+      "id": "q15",
+      "question": "RRF 融合后默认选出多少个最相关片段？",
+      "standard_answer": "RRF 融合后默认选出 4 个最相关片段。",
+      "answer_keywords": ["4", "最相关", "片段"],
+      "expected_documents": ["RAG技术介绍.md"],
+      "should_refuse": false
+    },
+    {
+      "id": "q16",
+      "question": "严格回答模式要求模型依据什么内容作答？",
+      "standard_answer": "模型只能依据召回的参考资料作答，不能使用资料之外的常识或猜测。",
+      "answer_keywords": ["只能依据", "参考资料"],
+      "expected_documents": ["RAG技术介绍.md"],
+      "should_refuse": false
+    },
+    {
+      "id": "q17",
+      "question": "资料不足时系统应该怎样回答？",
+      "standard_answer": "资料不足时应回答“根据现有资料无法回答”。",
+      "answer_keywords": ["根据现有资料无法回答"],
+      "expected_documents": ["RAG技术介绍.md"],
+      "should_refuse": false
+    },
+    {
+      "id": "q18",
+      "question": "原始资料要求回答中的结论怎样标注引用？",
+      "standard_answer": "原始资料要求用 [1]、[2] 等编号标注对应引用。",
+      "answer_keywords": ["标注", "编号"],
+      "expected_documents": ["RAG技术介绍.md"],
+      "should_refuse": false
+    },
+    {
+      "id": "q19",
+      "question": "为什么还要保存每个文件的完整原文？",
+      "standard_answer": "切块文本适合检索，完整原文适合人工核对。",
+      "answer_keywords": ["切块", "检索", "完整原文", "人工核对"],
+      "expected_documents": ["RAG技术介绍.md"],
+      "should_refuse": false
+    },
+    {
+      "id": "q20",
+      "question": "查看完整原文时是否依赖浏览器本地文件路径？",
+      "standard_answer": "不依赖浏览器本地文件路径，完整原文由系统单独保存并返回。",
+      "answer_keywords": ["不依赖", "本地文件路径", "单独保存"],
+      "expected_documents": ["RAG技术介绍.md"],
+      "should_refuse": false
+    },
+    {
+      "id": "q21",
+      "question": "切块文本和完整原文在系统中的用途有什么区别？",
+      "standard_answer": "切块文本用于检索，完整原文用于人工查看和核对。",
+      "answer_keywords": ["切块", "检索", "完整原文", "核对"],
+      "expected_documents": ["RAG技术介绍.md"],
+      "should_refuse": false
+    },
+    {
+      "id": "q22",
+      "question": "提问时系统同时执行哪两种检索？",
+      "standard_answer": "系统同时执行向量检索和 BM25 关键词检索。",
+      "answer_keywords": ["向量检索", "BM25", "关键词检索"],
+      "expected_documents": ["RAG技术介绍.md"],
+      "should_refuse": false
+    },
+    {
+      "id": "q23",
+      "question": "RRF 中每个结果的融合分数按照什么公式累加？",
+      "standard_answer": "每个结果按照 1/(60 + rank) 累加分数。",
+      "answer_keywords": ["1/(60", "rank"],
+      "expected_documents": ["RAG技术介绍.md"],
+      "should_refuse": false
+    },
+    {
+      "id": "q24",
+      "question": "上传文件后，文字会经过哪些处理？",
+      "standard_answer": "系统先解析出纯文字，再切块、向量化并写入数据库。",
+      "answer_keywords": ["解析", "纯文字", "切成", "向量", "写入"],
+      "expected_documents": ["RAG技术介绍.md"],
+      "should_refuse": false
+    },
+    {
+      "id": "q25",
+      "question": "为什么混合检索要同时保留向量检索和 BM25？",
+      "standard_answer": "向量检索理解语义相近表达，BM25 擅长精确命中专有名词、术语和编号，两者互补。",
+      "answer_keywords": ["语义相近", "精确命中", "专有名词", "互补"],
+      "expected_documents": ["RAG技术介绍.md"],
+      "should_refuse": false
+    },
+    {
+      "id": "q26",
+      "question": "这篇资料的作者是谁？",
+      "standard_answer": "根据现有资料无法回答",
+      "answer_keywords": [],
+      "expected_documents": [],
+      "should_refuse": true
+    },
+    {
+      "id": "q27",
+      "question": "这篇资料是什么日期发布的？",
+      "standard_answer": "根据现有资料无法回答",
+      "answer_keywords": [],
+      "expected_documents": [],
+      "should_refuse": true
+    },
+    {
+      "id": "q28",
+      "question": "这个 Demo 的商业售价是多少？",
+      "standard_answer": "根据现有资料无法回答",
+      "answer_keywords": [],
+      "expected_documents": [],
+      "should_refuse": true
+    },
+    {
+      "id": "q29",
+      "question": "这个知识库当前有多少名用户？",
+      "standard_answer": "根据现有资料无法回答",
+      "answer_keywords": [],
+      "expected_documents": [],
+      "should_refuse": true
+    },
+    {
+      "id": "q30",
+      "question": "这个 Demo 在公开基准测试上的准确率是多少？",
+      "standard_answer": "根据现有资料无法回答",
+      "answer_keywords": [],
+      "expected_documents": [],
+      "should_refuse": true
+    }
+  ]
+}

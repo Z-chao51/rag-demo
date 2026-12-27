@@ -1,0 +1,11 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+chroma_db/
+.env
+*.log
+sample_docs_extra/
+work/
+outputs/
+reports/
