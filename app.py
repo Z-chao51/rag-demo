@@ -12,6 +12,8 @@ import json
 import logging
 import os
 import re
+import threading
+import time
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -833,31 +835,62 @@ def get_knowledge_base() -> KnowledgeBase:
     return knowledge_base
 
 
+def _auto_import_samples(kb: KnowledgeBase) -> None:
+    """后台线程：把 sample_docs 中的文档导入知识库（小文件优先，失败重试）。"""
+
+    try:
+        existing = {item["source"] for item in kb.list_documents()}
+        paths = [
+            path
+            for path in SAMPLE_DIR.iterdir()
+            if path.is_file() and path.suffix.lower() in SUPPORTED_EXTENSIONS
+        ]
+        # 小文件（说明文档）先导入，知识库尽快可用；大体积 PDF 慢慢补齐。
+        for sample_path in sorted(paths, key=lambda item: item.stat().st_size):
+            if sample_path.name in existing:
+                continue
+            for attempt in range(1, 4):
+                try:
+                    sample_text = extract_text(sample_path.name, sample_path.read_bytes())
+                    count = kb.upsert_document(sample_path.name, sample_text)
+                    logger.info("已自动导入示例文档 %s，共 %s 个片段", sample_path.name, count)
+                    break
+                except Exception as exc:
+                    logger.warning(
+                        "示例文档 %s 自动入库失败（第 %s 次）：%s",
+                        sample_path.name,
+                        attempt,
+                        exc,
+                    )
+                    if attempt == 3:
+                        logger.error("示例文档 %s 最终导入失败，已跳过", sample_path.name)
+                    else:
+                        time.sleep(3)
+    except Exception:
+        logger.exception("sample_docs 后台导入异常")
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    """启动时加载索引，并自动导入 sample_docs 中的所有文档。"""
+    """启动时加载索引，后台线程导入 sample_docs（不阻塞端口启动）。
+
+    大 PDF（论文）导入要几分钟，同步阻塞会让 Render 等端口超时；
+    放到后台线程后端口立刻可用，文档按体积从小到大逐渐补齐。
+    """
 
     global knowledge_base
     try:
         knowledge_base = KnowledgeBase(embedding_service)
-        existing = {item["source"] for item in knowledge_base.list_documents()}
-        for sample_path in sorted(SAMPLE_DIR.iterdir()):
-            if not sample_path.is_file():
-                continue
-            if sample_path.suffix.lower() not in SUPPORTED_EXTENSIONS:
-                continue
-            if sample_path.name in existing:
-                continue
-            try:
-                sample_text = extract_text(sample_path.name, sample_path.read_bytes())
-                count = knowledge_base.upsert_document(sample_path.name, sample_text)
-                logger.info("已自动导入示例文档 %s，共 %s 个片段", sample_path.name, count)
-            except Exception as exc:
-                # 单个文档失败不影响服务启动，其余文档继续导入。
-                logger.warning("示例文档 %s 自动入库失败，服务仍会启动：%s", sample_path.name, exc)
     except Exception:
         knowledge_base = None
         logger.exception("知识库初始化失败")
+    else:
+        threading.Thread(
+            target=_auto_import_samples,
+            args=(knowledge_base,),
+            name="sample-docs-import",
+            daemon=True,
+        ).start()
     yield
 
 
