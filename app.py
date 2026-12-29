@@ -10,6 +10,7 @@ import hashlib
 import io
 import json
 import logging
+import math
 import os
 import re
 import threading
@@ -476,6 +477,71 @@ class AnswerService:
             raise RAGError(f"调用 DeepSeek 流式回答接口失败：{exc}") from exc
 
 
+class IncrementalBM25:
+    """支持增量追加的轻量 BM25，避免每导入一篇都全量重建。
+
+    postings: token -> {doc_index: term_frequency}
+    查询时只遍历查询词对应的倒排链，不再重算全量语料。
+    """
+
+    def __init__(self, k1: float = 1.5, b: float = 0.75) -> None:
+        self.k1 = k1
+        self.b = b
+        self.postings: dict[str, dict[int, int]] = {}
+        self.doc_lens: list[int] = []
+        self.total_len = 0
+
+    def add(self, tokens: list[str]) -> None:
+        doc_id = len(self.doc_lens)
+        self.doc_lens.append(len(tokens))
+        self.total_len += len(tokens)
+        if not tokens:
+            return
+        counts: dict[str, int] = {}
+        for token in tokens:
+            counts[token] = counts.get(token, 0) + 1
+        for token, tf in counts.items():
+            postings = self.postings.get(token)
+            if postings is None:
+                self.postings[token] = {doc_id: tf}
+            else:
+                postings[doc_id] = tf
+
+    def get_scores(self, query_tokens: list[str]) -> list[float]:
+        doc_count = len(self.doc_lens)
+        if doc_count == 0:
+            return []
+        avgdl = self.total_len / doc_count if self.total_len else 1.0
+        scores = [0.0] * doc_count
+        for token in query_tokens:
+            postings = self.postings.get(token)
+            if not postings:
+                continue
+            df = len(postings)
+            idf = math.log(1.0 + (doc_count - df + 0.5) / (df + 0.5))
+            for doc_id, tf in postings.items():
+                dl = self.doc_lens[doc_id]
+                denom = tf + self.k1 * (1 - self.b + self.b * dl / avgdl)
+                if denom:
+                    scores[doc_id] += idf * tf * (self.k1 + 1) / denom
+        return scores
+
+    def overlap(self, query_tokens: set[str]) -> dict[int, float]:
+        """查询词在每篇文档中的覆盖率（命中词数 / 查询词数）。"""
+
+        if not query_tokens:
+            return {}
+        counts: dict[int, int] = {}
+        for token in query_tokens:
+            postings = self.postings.get(token)
+            if not postings:
+                continue
+            for doc_id in postings:
+                counts[doc_id] = counts.get(doc_id, 0) + 1
+        inv = 1.0 / len(query_tokens)
+        return {doc_id: count * inv for doc_id, count in counts.items()}
+
+
 class KnowledgeBase:
     """Chroma 向量库 + BM25 内存索引。"""
 
@@ -538,17 +604,15 @@ class KnowledgeBase:
         return records
 
     def _rebuild_bm25(self) -> None:
-        """上传、删除或启动后都从 Chroma 全量重建 BM25。"""
-
-        from rank_bm25 import BM25Okapi
+        """启动、删除或覆盖同名文件后从 Chroma 全量重建内存索引。"""
 
         with self._lock:
             self.records = self._load_chunk_records()
             self.record_by_id = {record.chunk_id: record for record in self.records}
-            if self.records:
-                self.bm25 = BM25Okapi([tokenize(record.content) for record in self.records])
-            else:
-                self.bm25 = None
+            bm25 = IncrementalBM25()
+            for record in self.records:
+                bm25.add(tokenize(record.content))
+            self.bm25 = bm25 if self.records else None
 
     def upsert_document(self, source: str, text: str) -> int:
         """解析后的完整原文切块、向量化并写入两个集合。"""
@@ -559,8 +623,11 @@ class KnowledgeBase:
         vectors = self.embedding_service.embed(chunks)
         if len(vectors) != len(chunks):
             raise RAGError(f"{source} 的向量数量不正确")
+        # 分词放在锁外，避免长耗时占用知识库锁（健康检查和检索会被阻塞）。
+        token_lists = [tokenize(chunk) for chunk in chunks]
 
         with self._lock:
+            had_source = any(record.source == source for record in self.records)
             # 同名文件按覆盖处理，避免重复文件在问答时混淆。
             self.delete_document(source, rebuild=False)
             uploaded_at = now_iso()
@@ -593,7 +660,25 @@ class KnowledgeBase:
                     }
                 ],
             )
-            self._rebuild_bm25()
+            if had_source:
+                # 覆盖同名文件：旧片段已被删除，全量重载最稳妥（仅同名覆盖时走这里）。
+                self._rebuild_bm25()
+            else:
+                # 增量更新内存索引：只对新增片段分词并追加倒排表，
+                # 不再每篇文档都全量重建 BM25（免费实例 0.1 CPU 扛不住 O(N²)）。
+                if self.bm25 is None:
+                    self.bm25 = IncrementalBM25()
+                for index, chunk in enumerate(chunks):
+                    record = ChunkRecord(
+                        chunk_id=ids[index],
+                        source=source,
+                        content=chunk,
+                        chunk_index=index,
+                        total_chunks=len(chunks),
+                    )
+                    self.records.append(record)
+                    self.record_by_id[record.chunk_id] = record
+                    self.bm25.add(token_lists[index])
         return len(chunks)
 
     def delete_document(self, source: str, rebuild: bool = True) -> None:
@@ -704,12 +789,23 @@ class KnowledgeBase:
         ]
 
     @staticmethod
-    def _lexical_overlap(question: str, records: tuple[ChunkRecord, ...]) -> dict[str, float]:
+    def _lexical_overlap(
+        question: str,
+        records: tuple[ChunkRecord, ...],
+        bm25: Any | None = None,
+    ) -> dict[str, float]:
         """计算查询词与片段的覆盖率，作为确定性重排序信号。"""
 
         query_tokens = set(tokenize(question))
         if not query_tokens:
             return {record.chunk_id: 0.0 for record in records}
+        if bm25 is not None and hasattr(bm25, "overlap"):
+            # 直接查倒排索引，避免每次查询都重新 tokenize 全部片段（O(N) → O(命中)）。
+            overlaps = bm25.overlap(query_tokens)
+            return {
+                record.chunk_id: round(overlaps.get(index, 0.0), 6)
+                for index, record in enumerate(records)
+            }
         return {
             record.chunk_id: round(
                 len(query_tokens.intersection(set(tokenize(record.content)))) / len(query_tokens),
@@ -750,7 +846,7 @@ class KnowledgeBase:
 
         if not rrf_scores:
             return []
-        lexical_scores = self._lexical_overlap(question, records)
+        lexical_scores = self._lexical_overlap(question, records, bm25)
         max_rrf = max(rrf_scores.values(), default=0.0)
         rerank_scores: dict[str, float] = {}
         for chunk_id in rrf_scores:
@@ -906,7 +1002,9 @@ async def index() -> FileResponse:
 @app.get("/api/health")
 async def health() -> dict[str, Any]:
     kb = get_knowledge_base()
-    return {"status": "ok", "documents": len(kb.list_documents()), "chunks": len(kb.records)}
+    # 不走知识库锁：导入期间健康检查要始终保持响应，否则 Render 会判定实例不健康并重启。
+    document_ids = kb.full_collection.get(include=[]).get("ids", [])
+    return {"status": "ok", "documents": len(document_ids), "chunks": len(kb.records)}
 
 
 @app.post("/api/upload")
